@@ -56,6 +56,9 @@ with status `OK(사람)` or `RETRY`. When everything passes, offer `/change-done
 Relay the reason in plain words (same failure 3 times, cap reached, a locked file changed, a check
 cannot run, no progress) with the last log entry, and ask how to proceed. To continue, the user
 answers and runs `/change-run` again (raise the cap with `check.py start <이름> --cap 20`).
+If a locked file (delta.md, a locked test, harness code) changed, only the person can accept it:
+they review the diff and run `python3 .claude/harness/check.py start <이름> --relock` in their own
+terminal — you cannot run it. To stop a running loop on request: `check.py pause`.
 
 ## Rules
 

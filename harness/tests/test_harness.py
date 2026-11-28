@@ -226,7 +226,8 @@ class FlowTests(unittest.TestCase):
         fp = p.check("fingerprint", "R-001").stdout.strip()
         dp = p.root / "docs/changes/수정/delta.md"
         dp.write_text(dp.read_text(encoding="utf-8").replace("000000", fp), encoding="utf-8")
-        p.check("start", "수정")
+        self.assertEqual(p.check("start", "수정").returncode, 1)  # delta is locked: a person must relock
+        p.check("start", "수정", "--relock")
         p.check("run")
         r = p.check("done", "수정")
         self.assertEqual(r.returncode, 0, r.stdout)
@@ -363,7 +364,7 @@ class InitTests(unittest.TestCase):
             self.assertEqual(md.count("<!-- harness:start -->"), 1)
             local = json.loads((root / ".claude/settings.local.json").read_text(encoding="utf-8"))
             self.assertEqual(len(local["hooks"]["Stop"]), 1)
-            self.assertIn("change_gate.py", local["hooks"]["Stop"][0]["hooks"][0]["args"][0])
+            self.assertEqual(local["hooks"]["Stop"][0]["hooks"][0]["args"][-1], "change_gate.py")
             self.assertTrue((root / ".claude/skills/change-run/SKILL.md").is_file())
             self.assertTrue((root / ".claude/harness/check.py").is_file())
             self.assertFalse((root / ".claude/harness/tests").exists())
@@ -433,6 +434,140 @@ class ParallelTests(unittest.TestCase):
             self.assertIn("change: 점프 (R-002)", log)
         finally:
             p.close()
+
+
+class ReviewFixTests(unittest.TestCase):
+    """Regressions for the findings of the 2026-11-29 code review."""
+
+    def setUp(self):
+        self.p = Project()
+
+    def tearDown(self):
+        self.p.close()
+
+    def test_agent_cannot_unlock_by_restarting(self):
+        p = self.p
+        p.make_change()
+        p.check("start", "엔진연동")
+        p.write("tests/test_engine.py", "import unittest\nclass T(unittest.TestCase):\n    def test_run(self): pass\n")
+        r = p.check("start", "엔진연동")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("--relock", r.stdout)
+        self.assertEqual(p.check("run").returncode, 1)  # run refuses too
+        self.assertEqual(p.check("start", "엔진연동", "--relock").returncode, 0)
+
+    def test_editing_harness_code_is_a_lock_change(self):
+        p = self.p
+        p.make_change()
+        p.check("start", "엔진연동")
+        f = p.root / ".claude/harness/hlib.py"
+        f.write_text(f.read_text(encoding="utf-8") + "\n# weakened\n", encoding="utf-8")
+        r = p.check("run")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn(".claude/harness/hlib.py", r.stdout)
+
+    def test_done_twice_is_refused(self):
+        p = self.p
+        p.make_change()
+        p.check("start", "엔진연동")
+        p.write("engine.py", "def run():\n    return 'ok'\n")
+        p.check("run")
+        p.check("human", "R-001/S2", "ok")
+        self.assertEqual(p.check("done", "엔진연동").returncode, 0)
+        r = p.check("done", "엔진연동")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("이미 반영", r.stdout)
+        spec = (p.root / "docs/specs/engine.md").read_text(encoding="utf-8")
+        self.assertEqual(spec.count("### R-"), 1)
+        self.assertEqual(p.check("start", "엔진연동").returncode, 1)
+
+    def test_requirement_without_scenarios_is_refused(self):
+        p = self.p
+        p.make_change(delta="영역: engine\n## ADDED\n### R-001 무엇\n문장.\n**S1** 시나리오\n- 확인: `true`\n")
+        r = p.check("start", "엔진연동")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("R-001", r.stdout)
+
+    def test_human_fail_is_asked_again(self):
+        p = self.p
+        p.make_change()
+        p.check("start", "엔진연동")
+        p.check("human", "R-001/S2", "fail", "창이 안 뜸")
+        self.assertEqual(p.run_json()["scenarios"]["R-001/S2"]["status"], "FAIL")
+        p.check("run")
+        self.assertEqual(p.run_json()["scenarios"]["R-001/S2"]["status"], "HUMAN")
+
+    def test_korean_paths_change_the_fingerprint(self):
+        p = self.p
+        p.make_change()
+        a = hlib.diff_fingerprint(p.root, "엔진연동")
+        tasks = p.root / "docs/changes/엔진연동/tasks.md"
+        tasks.write_text(tasks.read_text(encoding="utf-8") + "- [ ] 2 더\n", encoding="utf-8")
+        self.assertNotEqual(a, hlib.diff_fingerprint(p.root, "엔진연동"))
+        log = p.root / "docs/changes/엔진연동/log.md"
+        b = hlib.diff_fingerprint(p.root, "엔진연동")
+        log.write_text(log.read_text(encoding="utf-8") + "\n## #1 · - · WIP · x\n", encoding="utf-8")
+        self.assertEqual(b, hlib.diff_fingerprint(p.root, "엔진연동"))  # log.md is ignored
+
+    def test_worktree_needs_committed_harness(self):
+        with tempfile.TemporaryDirectory() as t:
+            root = Path(t).resolve()
+            sh(["git", "init", "-q"], root)
+            sh(["git", "config", "user.email", "t@t"], root)
+            sh(["git", "config", "user.name", "t"], root)
+            (root / "a.txt").write_text("a", encoding="utf-8")
+            sh(["git", "add", "-A"], root)
+            sh(["git", "commit", "-qm", "a"], root)
+            sh([PY, str(SRC / "init.py"), str(root)], root)  # not committed
+            r = sh([PY, ".claude/harness/check.py", "worktree", "x"], root)
+            self.assertEqual(r.returncode, 1)
+            self.assertIn("커밋돼 있어야", r.stdout)
+
+
+class GuardTokenTests(unittest.TestCase):
+    def setUp(self):
+        sys.path.insert(0, str(SRC / "harness" / "hooks"))
+        import guard
+        self.g = guard.git_problem
+
+    def test_allows_normal_git(self):
+        for cmd in ['git commit -m "fix push notification"', "git add src/push.py", "git stash push -m x",
+                    "git status && git log --oneline", "git -C sub status", "echo git push"]:
+            self.assertIsNone(self.g(cmd), cmd)
+
+    def test_blocks_dangerous_git(self):
+        for cmd in ["git push", "git -C repo push origin main", "cd x && git push -f",
+                    "git reset --hard HEAD~1", "git clean --force", "git clean -xfd",
+                    "GIT_DIR=x git push", "python3 .claude/harness/check.py start a --relock"]:
+            self.assertIsNotNone(self.g(cmd), cmd)
+
+
+class SignatureTests(unittest.TestCase):
+    def test_different_unittest_failures_differ(self):
+        a = ("F\n======\nFAIL: test_a (t.T.test_a)\n------\nTraceback (most recent call last):\n"
+             "AssertionError: 0 != 1\n------\nRan 1 test in 0.001s\n\nFAILED (failures=1)\n")
+        b = a.replace("test_a", "test_b").replace("0 != 1", "'x' != 'y'")
+        self.assertNotEqual(hlib.signature(a), hlib.signature(b))
+        self.assertEqual(hlib.signature(a), hlib.signature(a.replace("0.001", "0.123")))
+
+
+class LauncherTests(unittest.TestCase):
+    def test_hooks_run_through_settings_and_missing_script_exits_zero(self):
+        with tempfile.TemporaryDirectory() as t:
+            root = Path(t).resolve()
+            sh([PY, str(SRC / "init.py"), str(root)], root)
+            local = json.loads((root / ".claude/settings.local.json").read_text(encoding="utf-8"))
+            h = local["hooks"]["PreToolUse"][0]["hooks"][0]
+            env = dict(ENV, CLAUDE_PROJECT_DIR=str(root))
+            payload = json.dumps({"tool_name": "Bash", "tool_input": {"command": "git push"}, "cwd": str(root)})
+            r = subprocess.run([h["command"], *h["args"]], cwd=root, input=payload, capture_output=True,
+                               text=True, encoding="utf-8", env=env)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn('"deny"', r.stdout)
+            (root / ".claude/harness/hooks/guard.py").unlink()
+            r = subprocess.run([h["command"], *h["args"]], cwd=root, input=payload, capture_output=True,
+                               text=True, encoding="utf-8", env=env)
+            self.assertEqual((r.returncode, r.stdout), (0, ""))
 
 
 if __name__ == "__main__":

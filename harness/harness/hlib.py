@@ -41,8 +41,8 @@ def project_root(start: str | None = None) -> Path:
     """
     base = Path(start or os.getcwd()).resolve()
     try:
-        out = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=base,
-                             capture_output=True, text=True, timeout=10)
+        out = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=base, capture_output=True,
+                             text=True, encoding="utf-8", errors="replace", timeout=10)
         if out.returncode == 0 and out.stdout.strip():
             return Path(out.stdout.strip()).resolve()
     except Exception:
@@ -83,7 +83,7 @@ def rel(root: Path, path: str | Path) -> str:
         r = p.resolve().relative_to(root.resolve()).as_posix()
     except ValueError:
         r = p.resolve().as_posix()
-    return os.path.normcase(r) if os.name == "nt" else r
+    return r.lower() if os.name == "nt" else r  # not normcase: it would turn / into \\
 
 
 # ---------- json io ----------
@@ -148,7 +148,8 @@ def parse_delta(text: str) -> dict:
 
     req = {id, title, base, block(lines incl. heading), scenarios:[{id, title, check}]}
     """
-    out = {"area": "", "added": [], "modified": [], "removed": [], "locks": [], "red_exempt": set()}
+    out = {"area": "", "added": [], "modified": [], "removed": [], "locks": [], "red_exempt": set(),
+           "orphan_checks": []}
     section = None
     req = None
     scen = None
@@ -163,14 +164,14 @@ def parse_delta(text: str) -> dict:
             req = scen = None
             continue
         if section == "잠금":
-            m = re.match(r"^\s*-\s*RED\s*면제\s*:\s*(\S+)", line)
+            m = re.match(r"^\s*-\s*RED\s*면제\s*:\s*(.+)$", line)
             if m:
-                for sid in re.split(r"[,\s]+", m.group(1).strip("—-")):
-                    if sid:
-                        out["red_exempt"].add(sid)
+                ids = re.split(r"\s[—–-]\s|\s+이유", m.group(1))[0]
+                for sid in re.findall(r"(?:R-\d{3,}/)?S\d+", ids):
+                    out["red_exempt"].add(sid)
                 continue
             m = re.match(r"^\s*-\s*`?([^`\s(]+)`?", line)
-            if m:
+            if m and ("/" in m.group(1) or "." in m.group(1)):
                 out["locks"].append(m.group(1))
             continue
         if section not in ("ADDED", "MODIFIED", "REMOVED"):
@@ -198,8 +199,11 @@ def parse_delta(text: str) -> dict:
             req["scenarios"].append(scen)
             continue
         m = CHECK_LINE.match(line)
-        if m and scen is not None:
-            scen["check"] = _check_value(m.group(1))
+        if m:
+            if scen is not None:
+                scen["check"] = _check_value(m.group(1))
+            else:
+                out["orphan_checks"].append(req["id"])
     for key in ("added", "modified", "removed"):
         for r in out[key]:
             while r["block"] and not r["block"][-1].strip():
@@ -300,34 +304,82 @@ def next_id(root: Path, extra: set[int] | None = None) -> str:
 _SIG_PATH = re.compile(r"(?:[A-Za-z]:)?(?:[\\/][\w.\-]+){2,}")
 _SIG_HEX = re.compile(r"\b0x[0-9a-fA-F]+\b|\b[0-9a-f]{8,}\b")
 _SIG_NUM = re.compile(r"\d+")
+_SIG_SUMMARY = re.compile(r"^(FAILED \(|OK\b|Ran \d+ tests?|=+ .*\b(failed|passed|error)|-{5,}|_{5,}|short test summary)",
+                          re.IGNORECASE)
+_SIG_DETAIL = re.compile(r"^(FAIL|ERROR):|^E\s+\S|^FAILED \S+::|(Error|Exception|assert)\b.*?:|\bfailed\b|\berror\b",
+                         re.IGNORECASE)
+
+
+def _norm_sig(line: str) -> str:
+    line = _SIG_PATH.sub("<path>", line)
+    line = _SIG_HEX.sub("<hex>", line)
+    line = _SIG_NUM.sub("#", line)
+    return re.sub(r"\s+", " ", line).strip()
 
 
 def signature(text: str) -> str:
+    """Short, stable description of a failure: the first failing test id and the first error
+    detail line (unittest / pytest / plain), with numbers, paths and hex masked. Summary lines
+    such as 'FAILED (failures=1)' are skipped so different failures don't look the same."""
     lines = [l.strip() for l in text.strip().splitlines() if l.strip()]
     if not lines:
         return "(출력 없음)"
-    last = lines[-1]
-    last = _SIG_PATH.sub("<path>", last)
-    last = _SIG_HEX.sub("<hex>", last)
-    last = _SIG_NUM.sub("#", last)
-    last = re.sub(r"\s+", " ", last)
-    return last[:SIG_MAX]
+    picked = []
+    for l in lines:
+        if _SIG_SUMMARY.match(l) or l.startswith("Traceback"):
+            continue
+        if _SIG_DETAIL.search(l) and l not in picked:
+            picked.append(l)
+        if len(picked) == 2:
+            break
+    if not picked:
+        picked = [next((l for l in reversed(lines) if not _SIG_SUMMARY.match(l)), lines[-1])]
+    return " | ".join(_norm_sig(l) for l in picked)[:SIG_MAX]
+
+
+def _kill_tree(proc: subprocess.Popen) -> None:
+    try:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True, timeout=30)
+        else:
+            os.killpg(proc.pid, 9)
+    except Exception:
+        try:
+            proc.kill()
+        except Exception:
+            pass
 
 
 def run_check(cmd: str, root: Path, timeout: int = CHECK_TIMEOUT) -> dict:
-    """Run one check command. status PASS / FAIL / ERROR (could not run)."""
-    try:
-        p = subprocess.run(cmd, shell=True, cwd=root, capture_output=True, timeout=timeout)
-    except subprocess.TimeoutExpired:
-        return {"status": "ERROR", "code": None, "sig": f"시간 초과 ({timeout}s)", "output": ""}
-    except Exception as e:  # pragma: no cover - platform specific
-        return {"status": "ERROR", "code": None, "sig": signature(str(e)), "output": str(e)}
-    out = (p.stdout or b"").decode("utf-8", "replace")
-    err = (p.stderr or b"").decode("utf-8", "replace")
-    if p.returncode == 0:
+    """Run one check command. status PASS / FAIL / ERROR (could not run, or timed out).
+
+    Output goes to temp files, not pipes, and a timeout kills the whole process tree, so a game or
+    test runner that keeps children alive cannot hang check.py (notably on Windows)."""
+    with tempfile.TemporaryFile() as out_f, tempfile.TemporaryFile() as err_f:
+        kw = {"start_new_session": True} if os.name != "nt" else \
+             {"creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)}
+        try:
+            proc = subprocess.Popen(cmd, shell=True, cwd=root, stdout=out_f, stderr=err_f,
+                                    stdin=subprocess.DEVNULL, **kw)
+        except Exception as e:  # pragma: no cover - platform specific
+            return {"status": "ERROR", "code": None, "sig": _norm_sig(str(e))[:SIG_MAX], "output": str(e)}
+        try:
+            code = proc.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            _kill_tree(proc)
+            try:
+                proc.wait(timeout=10)
+            except Exception:
+                pass
+            return {"status": "ERROR", "code": None, "sig": f"시간 초과 ({timeout}s)", "output": ""}
+        out_f.seek(0)
+        err_f.seek(0)
+        out = out_f.read().decode("utf-8", "replace")
+        err = err_f.read().decode("utf-8", "replace")
+    if code == 0:
         return {"status": "PASS", "code": 0, "sig": "", "output": out + err}
-    status = "ERROR" if p.returncode in CANT_RUN_CODES else "FAIL"
-    return {"status": status, "code": p.returncode, "sig": signature(err or out), "output": out + err}
+    status = "ERROR" if code in CANT_RUN_CODES else "FAIL"
+    return {"status": status, "code": code, "sig": signature(err + "\n" + out), "output": out + err}
 
 
 # ---------- log.md ----------
@@ -396,7 +448,8 @@ def write_log_header(root: Path, run: dict) -> None:
 # ---------- git ----------
 
 def git(root: Path, *args: str, timeout: int = 30) -> subprocess.CompletedProcess:
-    return subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, timeout=timeout)
+    return subprocess.run(["git", "-c", "core.quotePath=false", *args], cwd=root, capture_output=True,
+                          text=True, encoding="utf-8", errors="replace", timeout=timeout)
 
 
 def is_linked_worktree(root: Path) -> bool:
@@ -412,15 +465,21 @@ def diff_fingerprint(root: Path, change: str) -> str:
     """Hash of the working tree changes, ignoring the harness' own bookkeeping files."""
     ignore = (f"docs/changes/{change}/log.md", f"docs/changes/{change}/logs/", ".claude/run.json")
     try:
-        st = git(root, "status", "--porcelain=v1", "-uall")
+        st = git(root, "status", "--porcelain=v1", "-z", "-uall")
         if st.returncode != 0:
             return "no-git"
+        items = st.stdout.split("\0")
         names = []
-        for line in st.stdout.splitlines():
-            path = line[3:].strip().strip('"')
-            if " -> " in path:
-                path = path.split(" -> ", 1)[1]
-            if any(path == i or path.startswith(i) for i in ignore):
+        i = 0
+        while i < len(items):
+            entry = items[i]
+            i += 1
+            if len(entry) < 4:
+                continue
+            code, path = entry[:2], entry[3:]
+            if "R" in code or "C" in code:
+                i += 1  # the next field is the rename source
+            if any(path == x or path.startswith(x) for x in ignore):
                 continue
             names.append(path)
         h = hashlib.sha256()
@@ -432,3 +491,12 @@ def diff_fingerprint(root: Path, change: str) -> str:
         return h.hexdigest()[:16]
     except Exception:
         return "no-git"
+
+
+def read_hook_input() -> dict:
+    """Hook payload from stdin, decoded as UTF-8 regardless of the console code page."""
+    try:
+        raw = sys.stdin.buffer.read().decode("utf-8", "replace")
+        return json.loads(raw or "{}")
+    except Exception:
+        return {}

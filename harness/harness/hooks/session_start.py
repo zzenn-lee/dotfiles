@@ -39,10 +39,7 @@ def build(root: Path, session_id: str | None) -> str:
 
 def main() -> None:
     hlib.use_utf8()
-    try:
-        data = json.loads(sys.stdin.read() or "{}")
-    except Exception:
-        data = {}
+    data = hlib.read_hook_input()
     try:
         text = build(hlib.project_root(data.get("cwd")), data.get("session_id"))
     except Exception:

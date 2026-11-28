@@ -57,7 +57,7 @@ def decide(root: Path, data: dict) -> None:
 
     # 2. code changed but no log entry for it
     if diff != last.get("diff") and entries <= last.get("entries", 0) and run.get("iter", 0) > 0:
-        if not data.get("stop_hook_active") and last.get("nudged") != run.get("iter"):
+        if last.get("nudged") != run.get("iter"):  # once per iteration
             last.update(nudged=run.get("iter"))
             run["last_gate"] = last
             cont(root, run, f"log.md 에 이번 바퀴 항목이 없어요. docs/changes/{change}/log.md 끝에 "
@@ -78,20 +78,22 @@ def decide(root: Path, data: dict) -> None:
         stop(root, run, f"{k} 같은 실패 3번: {sc[k].get('sig', '')}",
              f"[{change}] {k} 가 같은 이유로 3번 실패해 멈췄어요: {sc[k].get('sig', '')}")
     machine = {k: v for k, v in sc.items() if v.get("check") != hlib.HUMAN}
-    if machine and all(v["status"] == "PASS" for v in machine.values()):
+    if all(v["status"] == "PASS" for v in machine.values()):  # also true when every check is 사람
         human = [k for k, v in sc.items() if v["status"] == "HUMAN"]
         if human:
             stop(root, run, "사람 확인 대기: " + ", ".join(human),
                  f"[{change}] 기계 확인은 모두 통과했어요. 사람 확인이 필요해요: {', '.join(human)}")
         if status == "PASS":
             stop(root, run, "완료 → /change-done", f"[{change}] 모든 시나리오 통과. /change-done 으로 반영하세요.")
-    if not machine and all(v["status"] in ("OK",) for v in sc.values()):
-        stop(root, run, "완료 → /change-done", f"[{change}] 모든 시나리오 통과. /change-done 으로 반영하세요.")
     if run.get("iter", 0) >= run.get("cap", 10):
         stop(root, run, f"바퀴 상한 {run['cap']}", f"[{change}] 바퀴 상한({run['cap']})에 닿아 멈췄어요.")
     if last and last.get("iter") == run.get("iter") and last.get("diff") == diff \
             and last.get("statuses") == statuses and last.get("entries") == entries:
         stop(root, run, "진전 없음", f"[{change}] 지난 턴과 달라진 게 없어 멈췄어요.")
+
+    run["gate_turns"] = run.get("gate_turns", 0) + 1
+    if run["gate_turns"] > run.get("cap", 10) * 3:  # turns without check.py run still end
+        stop(root, run, "턴 상한", f"[{change}] 확인 없이 턴만 이어져 멈췄어요 ({run['gate_turns'] - 1}턴).")
 
     failing = [k for k, v in sc.items() if v["status"] == "FAIL"]
     hint = ""
@@ -104,10 +106,7 @@ def decide(root: Path, data: dict) -> None:
 
 def main() -> None:
     hlib.use_utf8()
-    try:
-        data = json.loads(sys.stdin.read() or "{}")
-    except Exception:
-        data = {}
+    data = hlib.read_hook_input()
     root = hlib.project_root(data.get("cwd"))
     try:
         decide(root, data)

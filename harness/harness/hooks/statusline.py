@@ -26,10 +26,7 @@ def line(root: Path) -> str:
 
 def main() -> None:
     hlib.use_utf8()
-    try:
-        data = json.loads(sys.stdin.read() or "{}")
-    except Exception:
-        data = {}
+    data = hlib.read_hook_input()
     cwd = (data.get("workspace") or {}).get("current_dir") or data.get("cwd")
     try:
         print(line(hlib.project_root(cwd)))

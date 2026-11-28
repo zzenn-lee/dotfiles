@@ -3,6 +3,8 @@
   check.py next-id                      next free requirement ID
   check.py fingerprint R-005            기준 hash of a requirement block in docs/specs
   check.py start <change> [--cap N]     lock delta + tests, check RED, start or resume the loop
+  check.py start <change> --relock      (person only) accept changed locked files after review
+  check.py pause [이유]                  stop the loop at the next turn end
   check.py run [R-001/S1 ...]           run all checks of the change; named ones = worked on now
   check.py human <R-ID/S-ID> ok|fail    record a human check
   check.py all                          run every check in docs/specs (+ the running change)
@@ -41,11 +43,21 @@ def load_delta(root: Path, change: str) -> dict:
 
 
 def lock_hashes(root: Path, change: str, delta: dict) -> dict:
+    """delta.md, the change's locked tests, and the harness' own code (so a check cannot be
+    weakened by editing check.py or the hooks)."""
     cdir = hlib.change_dir(root, change)
     locks = {hlib.rel(root, cdir / "delta.md"): hlib.file_hash(cdir / "delta.md")}
     for path in delta["locks"]:
         locks[hlib.rel(root, path)] = hlib.file_hash(root / path)
+    harness = root / ".claude" / "harness"
+    for f in sorted(harness.glob("**/*.py")) if harness.is_dir() else []:
+        if "__pycache__" not in f.parts:
+            locks[hlib.rel(root, f)] = hlib.file_hash(f)
     return locks
+
+
+def changed_locks(root: Path, run: dict) -> list[str]:
+    return [p for p, h in run.get("locks", {}).items() if hlib.file_hash(root / p) != h]
 
 
 # ---------- commands ----------
@@ -65,17 +77,32 @@ def cmd_fingerprint(root: Path, args: list[str]) -> int:
     return 0
 
 
+def _cap(args: list[str]) -> int | None:
+    if "--cap" not in args:
+        return None
+    i = args.index("--cap")
+    if i + 1 >= len(args) or not args[i + 1].isdigit() or int(args[i + 1]) < 1:
+        die("--cap 뒤에 1 이상의 숫자를 주세요 (예: --cap 20)")
+    return int(args[i + 1])
+
+
 def cmd_start(root: Path, args: list[str]) -> int:
     if not args:
         die("사용: check.py start <change> [--cap N]")
     change = args[0]
-    cap = int(args[args.index("--cap") + 1]) if "--cap" in args else None
+    cap = _cap(args)
+    relock = "--relock" in args
     cdir = hlib.change_dir(root, change)
     for name in ("proposal.md", "delta.md", "tasks.md", "log.md"):
         if not (cdir / name).is_file():
             die(f"없음: {hlib.rel(root, cdir / name)}")
     delta = load_delta(root, change)
     scen = hlib.delta_scenarios(delta)
+    empty = [r["id"] for r in delta["added"] + delta["modified"] if not r["scenarios"]]
+    if empty:
+        die("시나리오(#### S1 …)가 없는 요구사항: " + ", ".join(empty))
+    if delta["orphan_checks"]:
+        die("시나리오 제목(#### S1) 밖에 있는 확인: 줄: " + ", ".join(sorted(set(delta["orphan_checks"]))))
     if not scen:
         die("delta.md 에 시나리오(#### S1 …)가 없어요")
     missing = [s["key"] for s in scen if not s["check"]]
@@ -86,10 +113,20 @@ def cmd_start(root: Path, args: list[str]) -> int:
             die(f"잠금 파일이 없어요: {path} — 테스트를 먼저 쓰세요")
 
     run = hlib.load_run(root)
-    if run and run.get("change") != change and run.get("phase") in ("run", "paused"):
-        die(f"이 폴더에서 '{run['change']}' 루프가 진행 중이에요. 동시에 하려면: check.py worktree {change}")
+    if run and run.get("change") != change:
+        if run.get("phase") in ("run", "paused"):
+            die(f"이 폴더에서 '{run['change']}' 루프가 진행 중이에요. 동시에 하려면: check.py worktree {change}")
+        if run.get("phase") == "done":
+            die(f"'{run['change']}' 가 반영됐지만 아직 보관 전이에요 — check.py archive {run['change']} 를 먼저")
+    if run and run.get("change") == change and run.get("phase") == "done":
+        die(f"이미 반영했어요 — check.py archive {change}")
 
     if run and run.get("change") == change:  # resume
+        changed = changed_locks(root, run)
+        if changed and not relock:
+            die("잠긴 파일이 바뀌어 있어요: " + ", ".join(changed) + "\n"
+                "사람이 바뀐 내용을 확인한 뒤 직접 실행해야 해요 (Claude 는 실행할 수 없어요):\n"
+                f"  python3 .claude/harness/check.py start {change} --relock   (Windows: py -3 …)")
         for key, v in run["scenarios"].items():
             if v["status"] == "ERROR" or v.get("count", 0) >= 3:
                 v["count"] = 0
@@ -103,19 +140,19 @@ def cmd_start(root: Path, args: list[str]) -> int:
         for key in list(known):
             if key not in {s["key"] for s in scen}:
                 del known[key]
-        run.update(phase="run", session=None, reason="", locks=lock_hashes(root, change, delta))
+        run.update(phase="run", session=None, reason="", gate_turns=0, locks=lock_hashes(root, change, delta))
         if cap:
             run["cap"] = cap
         hlib.save_run(root, run)
         hlib.write_log_header(root, run)
-        print(f"이어 하기: {change} · iter {run['iter']}/{run['cap']} · 잠금 다시 저장")
+        print(f"이어 하기: {change} · iter {run['iter']}/{run['cap']}" + (" · 잠금 다시 저장" if changed else ""))
         return 0
 
     # new run: RED check for ADDED machine scenarios
     red_fail = []
     for s in scen:
         if s["kind"] != "added" or s["check"] == hlib.HUMAN or s["key"].split("/")[1] in delta["red_exempt"] \
-                or s["key"] in delta["red_exempt"]:
+                or s["key"] in delta["red_exempt"]:  # MODIFIED keeps existing behaviour: no RED check
             continue
         res = hlib.run_check(s["check"], root)
         if res["status"] == "PASS":
@@ -132,7 +169,7 @@ def cmd_start(root: Path, args: list[str]) -> int:
         "scenarios": {s["key"]: {"status": "HUMAN" if s["check"] == hlib.HUMAN else "TODO",
                                  "check": s["check"], "sig": "", "count": 0} for s in scen},
         "locks": lock_hashes(root, change, delta),
-        "last_gate": {},
+        "last_gate": {}, "gate_turns": 0,
     }
     hlib.save_run(root, run)
     hlib.write_log_header(root, run)
@@ -156,8 +193,14 @@ def cmd_run(root: Path, args: list[str]) -> int:
     unknown = [a for a in args if a not in run["scenarios"]]
     if unknown:
         die("없는 시나리오: " + ", ".join(unknown) + " (예: R-001/S1)")
+    changed = changed_locks(root, run)
+    if changed:
+        die("잠긴 파일이 바뀌어 있어요: " + ", ".join(changed) + " — 멈추고 사람에게 물어보세요")
     run["phase"] = "run"
     run["reason"] = ""
+    for v in run["scenarios"].values():  # a person said "not yet": ask again after this fix
+        if v["check"] == hlib.HUMAN and v["status"] == "FAIL":
+            v["status"] = "HUMAN"
     targets = set(args)
     results = []
     worst = 0
@@ -253,13 +296,18 @@ def _ensure_spec(path: Path, area: str) -> list[str]:
 
 
 def _table_end(lines: list[str]) -> int:
+    """Index just after the ID table; creates the table under the title if the file has none."""
     last = None
     for i, l in enumerate(lines):
         if l.startswith("|"):
             last = i
         elif last is not None and l.strip():
             break
-    return (last + 1) if last is not None else len(lines)
+    if last is not None:
+        return last + 1
+    at = 1 if lines and lines[0].startswith("# ") else 0
+    lines[at:at] = ["", *TABLE_HEAD]
+    return at + 1 + len(TABLE_HEAD)
 
 
 def _renumber(root: Path, folder: Path, delta: dict) -> dict:
@@ -343,6 +391,14 @@ def cmd_done(root: Path, args: list[str]) -> int:
     run = hlib.load_run(root)
     if not run or run.get("change") != change:
         die(f"'{change}' 의 루프 기록이 없어요 — 먼저 /change-run")
+    if run.get("phase") == "done":
+        die(f"이미 반영했어요 — check.py archive {change}")
+    changed = changed_locks(root, run)
+    if changed:
+        die("잠긴 파일이 루프 뒤에 바뀌었어요: " + ", ".join(changed) + " — 사람이 확인하고 --relock 후 다시 돌려야 해요")
+    current = {s["key"]: s["check"] for s in hlib.delta_scenarios(load_delta(root, change))}
+    if current != {k: v["check"] for k, v in run["scenarios"].items()}:
+        die("delta.md 의 시나리오·확인 명령이 루프 때와 달라요 — /change-run 으로 다시 확인하세요")
     bad = [k for k, v in run["scenarios"].items() if v["status"] not in ("PASS", "OK")]
     if bad:
         die("아직 통과 못 한 시나리오: " + ", ".join(bad), 2)
@@ -393,6 +449,11 @@ def cmd_worktree(root: Path, args: list[str]) -> int:
     if not args:
         die("사용: check.py worktree <change>")
     change = args[0]
+    for need in (".claude/harness", ".claude/skills"):
+        tracked = hlib.git(root, "ls-files", "--", need).stdout.strip()
+        dirty = hlib.git(root, "status", "--porcelain", "--", need).stdout.strip()
+        if not tracked or dirty:
+            die(f"{need} 가 커밋돼 있어야 worktree 에서도 하네스가 돌아요 — 먼저 커밋하세요")
     wt = root / ".claude" / "worktrees" / change
     if wt.exists():
         die(f"이미 있어요: {hlib.rel(root, wt)}")
@@ -470,7 +531,7 @@ def cmd_finish_worktree(root: Path, args: list[str]) -> int:
     folder = archived[-1]
     try:
         touched = merge_delta(main, folder, change, folder.name[:10])
-    except SystemExit:
+    except BaseException:
         hlib.git(main, "merge", "--abort")
         raise
     hlib.git(main, "add", "--", *touched, hlib.rel(main, folder))
@@ -481,6 +542,19 @@ def cmd_finish_worktree(root: Path, args: list[str]) -> int:
         die("커밋 실패: " + (c.stdout + c.stderr).strip())
     print(f"합침: {branch} → {base} (specs 반영 포함)")
     print(f"정리: 이 세션을 닫고 본 폴더에서 `git worktree remove \"{root}\"` 와 `git branch -d {branch}`")
+    return 0
+
+
+def cmd_pause(root: Path, args: list[str]) -> int:
+    run = _require_run(root)
+    if run.get("phase") != "run":
+        print(f"이미 멈춰 있어요 ({run.get('phase')})")
+        return 0
+    run["phase"] = "paused"
+    run["reason"] = " ".join(args) or "사람이 멈춤"
+    hlib.save_run(root, run)
+    hlib.write_log_header(root, run)
+    print(f"멈춤: {run['change']} — 이어 하려면 /change-run")
     return 0
 
 
@@ -508,6 +582,7 @@ COMMANDS = {
     "next-id": cmd_next_id, "fingerprint": cmd_fingerprint, "start": cmd_start, "run": cmd_run,
     "human": cmd_human, "all": cmd_all, "done": cmd_done, "archive": cmd_archive,
     "worktree": cmd_worktree, "finish-worktree": cmd_finish_worktree, "status": cmd_status,
+    "pause": cmd_pause,
 }
 
 

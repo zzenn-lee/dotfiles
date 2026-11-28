@@ -43,13 +43,15 @@ docs/changes/archive/         끝난 변경
 
 같은 시나리오가 같은 이유로 3번 실패 · 바퀴 상한(기본 10) · 잠긴 테스트나 delta.md가 바뀜 · 확인 명령 실행 불가 · 지난 턴과 달라진 게 없음 · 기계 확인 전부 통과(→ 사람 확인 또는 `/change-done`). 멈춘 이유에 답하고 `/change-run`을 다시 부르면 이어서 해요.
 
+잠긴 파일(delta.md, 잠긴 테스트, 하네스 코드)이 바뀌어 멈췄다면, 바뀐 내용을 직접 확인한 뒤 **자기 터미널에서** `python3 .claude/harness/check.py start <이름> --relock` 을 실행해요 (Claude는 이 명령을 못 써요). 돌고 있는 루프를 세우려면 `check.py pause`.
+
 ## 막는 것
 
-`git push`(사람이 직접) · `git reset --hard` · `git clean -f` · `/change-done` 밖에서 `docs/specs/` 수정 · 루프 중 잠긴 테스트 수정.
+`git push`(사람이 직접) · `git reset --hard` · `git clean -f` · `--relock` · `/change-done` 밖에서 `docs/specs/` 수정 · `.claude/run.json`·`.claude/harness/` 수정 · 루프 중 잠긴 테스트 수정. Bash로 우회한 수정은 잠금 지문으로 다음 턴 끝에 잡혀요.
 
 ## 개발
 
 ```bash
-python3 -m unittest discover -s harness/tests -v     # 22개: 파싱, check.py 전체 흐름, 훅, init, 병렬 worktree
+python3 -m unittest discover -s harness/tests -v     # 33개: 파싱, check.py 전체 흐름, 훅, init, 병렬 worktree, 검토 회귀
 ```
 표준 라이브러리만 써요 (Python 3.9+). 설계 근거는 하네스 작업판 아티팩트에 있어요.
