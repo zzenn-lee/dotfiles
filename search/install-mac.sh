@@ -42,6 +42,13 @@ else
   ln -sfn "$DIR/skills/search" "$SEARCH_SKILL"
 fi
 
+# k-skill 조회 스킬 (dotfiles/search/k-skill, 고정 커밋에서 가져옴) → ~/.claude/skills 에 링크
+for d in "$DIR"/k-skill/*/; do
+  name="$(basename "$d")"; dst="$HOME/.claude/skills/$name"
+  if [[ -e "$dst" && ! -L "$dst" ]]; then echo "  ⚠ $dst 이미 있어서 건너뜀"; continue; fi
+  ln -sfn "${d%/}" "$dst"
+done
+
 # 4. MCP 등록 (키가 있는 것만)
 has() { for k in "$@"; do [[ -n "${!k:-}" ]] || return 1; done; }
 reg() {

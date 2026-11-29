@@ -29,6 +29,22 @@ bash search/bin/set-key                       # 넣을 수 있는 키 이름 목
 | last30days | 스킬 | Reddit·YouTube·HN 무료, Threads·YouTube 댓글은 ScrapeCreators 키 (한 번 주는 10,000 크레딧, 초기화 없음) | 선택 | `mvanhorn/last30days-skill` (최신) |
 | search | 스킬 (이 저장소) | `/search` — 계획 먼저 확인 → 여러 곳에서 모으기 → 네이버 블로그 협찬 판별 → 출처 등급·교차 확인 → 아티팩트 리포트 | 위 도구들의 키 | `search/skills/search` → `~/.claude/skills/search` 링크 |
 
+## k-skill 조회 스킬
+
+[NomaDamas/k-skill](https://github.com/NomaDamas/k-skill)(MIT)에서 14개를 고정 커밋(`k-skill/COMMIT`)으로 가져왔어요. 원본은 쓸 때마다 `npx`로 지시문을 받아 오는데, 여기서는 그 지시문과 스크립트를 미리 받아 두고 로컬 파일을 실행하게 바꿨어요(`k-skill/sync.py`). 맨 위에 **조회 전용** 규칙을 덧붙였어요.
+
+| 분야 | 스킬 | 2026-11-29 확인 |
+|---|---|---|
+| 쇼핑 | danawa-price-search · coupang-product-search · olive-young-search · market-kurly-search · daangn-used-goods-search · bunjang-search | 다나와·당근은 이 네트워크에서 결과 없음(사이트 차단/변경 추정) |
+| 부동산 | real-estate-search | 프록시 응답 확인 |
+| 교통 | railway-timetable · seoul-subway-arrival · korean-transit-route(`ODSAY_API_KEY` 필요) | KTX 시간표·지하철 도착 확인 |
+| 날씨 | korea-weather · fine-dust-location | 기상청 관측값 확인 |
+| 문화 | korean-cinema-search · ticket-availability | 미확인 |
+
+- 조회는 k-skill 운영자 프록시(`k-skill-proxy.nomadamas.org`)를 거쳐요. 검색어와 위치가 그 서버로 가요. 직접 띄우려면 `KSKILL_PROXY_BASE_URL`.
+- 올리브영·영화관은 `daiso` npm 도구를, 번개장터는 `bunjang-cli`를 써요. 버전을 고정해 뒀어요(`sync.py`의 `PINNED_CLIS`).
+- 업데이트: `skills.txt`를 고치거나 `sync.py`의 `COMMIT`을 바꾸고 `python3 search/k-skill/sync.py` → diff 확인 → 커밋.
+
 ## 파일
 
 ```

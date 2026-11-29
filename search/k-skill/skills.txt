@@ -1,0 +1,15 @@
+# NomaDamas/k-skill 에서 가져올 스킬 (한 줄에 하나)
+danawa-price-search
+coupang-product-search
+olive-young-search
+market-kurly-search
+daangn-used-goods-search
+bunjang-search
+real-estate-search
+railway-timetable
+korean-transit-route
+seoul-subway-arrival
+korea-weather
+fine-dust-location
+korean-cinema-search
+ticket-availability
