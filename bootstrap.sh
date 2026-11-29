@@ -16,13 +16,22 @@ if ! command -v claude >/dev/null; then
   echo "Claude Code 가 없어요: https://code.claude.com 에서 설치한 뒤 'claude' 로 한 번 로그인하고 다시 돌려 주세요."; exit 1
 fi
 
-step "스킬 연결 (~/.claude/skills)"
-mkdir -p "$HOME/.claude/skills"
-for d in "$DIR"/claude/skills/*/; do
-  name="$(basename "$d")"; dst="$HOME/.claude/skills/$name"
-  if [[ -e "$dst" && ! -L "$dst" ]]; then echo "  ⚠ $dst 가 이미 있어서 건너뜀"; continue; fi
-  ln -sfn "${d%/}" "$dst" && echo "  ✓ $name"
-done
+link() {  # link <src> <dst>: 이미 있는 실제 파일/폴더는 건드리지 않음
+  if [[ -e "$2" && ! -L "$2" ]]; then echo "  ⚠ $2 가 이미 있어서 건너뜀"; return; fi
+  ln -sfn "$1" "$2" && echo "  ✓ ${2/#$HOME/~}"
+}
+
+step "외부 스킬 (claude/vendor, 고정 커밋)"
+git -C "$DIR" submodule update --init --recursive
+
+step "스킬·에이전트·전역 규칙 연결 (~/.claude)"
+mkdir -p "$HOME/.claude/skills" "$HOME/.claude/agents"
+for d in "$DIR"/claude/skills/*/; do link "${d%/}" "$HOME/.claude/skills/$(basename "$d")"; done
+# im-not-ai (한국어 AI 말투 다듬기): 스킬 4개 + 실제로 쓰는 서브에이전트 3개
+IM="$DIR/claude/vendor/im-not-ai"
+for s in humanize-korean humanize humanize-scan humanize-redo; do link "$IM/skills/$s" "$HOME/.claude/skills/$s"; done
+for a in humanize-monolith humanize-diagnostician humanize-finalizer; do link "$IM/agents/$a.md" "$HOME/.claude/agents/$a.md"; done
+link "$DIR/claude/CLAUDE.md" "$HOME/.claude/CLAUDE.md"
 
 step "검색 도구 (search/)"
 bash "$DIR/search/install-mac.sh"

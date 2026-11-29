@@ -19,29 +19,38 @@ if ($InstallTools) {
   Write-Host "  새 터미널을 열어야 PATH 가 반영돼요."
 }
 
-Step "스킬 연결 ($HOME\.claude\skills)"
+function Link($src, $dst) {
+  if (Test-Path $dst) {
+    $item = Get-Item $dst -Force
+    if (-not ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { Write-Host "  ! $dst 가 이미 있어서 건너뜀"; return }
+    Remove-Item $dst -Force -Recurse
+  }
+  $isDir = (Get-Item $src).PSIsContainer
+  try {
+    New-Item -ItemType SymbolicLink -Path $dst -Target $src -ErrorAction Stop | Out-Null
+    Write-Host "  ok $dst (링크)"
+  } catch {
+    if ($isDir) { cmd /c mklink /J "$dst" "$src" | Out-Null; Write-Host "  ok $dst (정션)" }
+    else { Copy-Item $src $dst -Force; Write-Host "  ok $dst (복사 — 링크 권한 없음, dotfiles 를 고치면 다시 실행)" }
+  }
+}
+
+Step "외부 스킬 (claude\vendor, 고정 커밋)"
+git -C $Dir submodule update --init --recursive
+
+Step "스킬·에이전트·전역 규칙 연결 ($HOME\.claude)"
 $skillsDir = Join-Path $HOME ".claude\skills"
-New-Item -ItemType Directory -Force -Path $skillsDir | Out-Null
+$agentsDir = Join-Path $HOME ".claude\agents"
+New-Item -ItemType Directory -Force -Path $skillsDir, $agentsDir | Out-Null
 $sources = @()
 $sources += Get-ChildItem -Directory (Join-Path $Dir "claude\skills")
 $sources += Get-ChildItem -Directory (Join-Path $Dir "search\skills")
 $sources += Get-ChildItem -Directory (Join-Path $Dir "search\k-skill")
-foreach ($src in $sources) {
-  $dst = Join-Path $skillsDir $src.Name
-  if (Test-Path $dst) {
-    $item = Get-Item $dst -Force
-    if (-not ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { Write-Host "  ! $dst 가 이미 있어서 건너뜀"; continue }
-    Remove-Item $dst -Force -Recurse
-  }
-  try {
-    New-Item -ItemType SymbolicLink -Path $dst -Target $src.FullName -ErrorAction Stop | Out-Null
-    Write-Host "  ok $($src.Name) (링크)"
-  } catch {
-    # 링크 권한이 없으면(개발자 모드 꺼짐) 디렉터리 정션으로
-    cmd /c mklink /J "$dst" "$($src.FullName)" | Out-Null
-    Write-Host "  ok $($src.Name) (정션)"
-  }
-}
+foreach ($src in $sources) { Link $src.FullName (Join-Path $skillsDir $src.Name) }
+$im = Join-Path $Dir "claude\vendor\im-not-ai"
+foreach ($s in "humanize-korean", "humanize", "humanize-scan", "humanize-redo") { Link (Join-Path $im "skills\$s") (Join-Path $skillsDir $s) }
+foreach ($a in "humanize-monolith", "humanize-diagnostician", "humanize-finalizer") { Link (Join-Path $im "agents\$a.md") (Join-Path $agentsDir "$a.md") }
+Link (Join-Path $Dir "claude\CLAUDE.md") (Join-Path $HOME ".claude\CLAUDE.md")
 
 Step "끝"
 Write-Host "- 프로젝트에 하네스 깔기: cd 내프로젝트; py -3 $Dir\harness\init.py  → 새 세션에서 /harness-init"
