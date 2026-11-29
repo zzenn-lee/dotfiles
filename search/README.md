@@ -19,7 +19,7 @@ bash search/bin/set-key                       # 넣을 수 있는 키 이름 목
 | 이름 | 종류 | 맡는 곳 | 키 | 버전 |
 |---|---|---|---|---|
 | naver-search | MCP | 네이버 블로그·카페·뉴스·지식인·지역, DataLab 트렌드 | 네이버 API HUB | `@isnow890/naver-search-mcp@1.1.0` |
-| naver-blog | MCP (기존, 별도 저장소) | 네이버 블로그 본문 전체 읽기 | — | `~/workspace/naver-blog-mcp` |
+| naver-blog | MCP (직접 만든 것) | 네이버 블로그 검색·본문 전체 읽기 (키 없이 공개 페이지, 키가 있으면 API 검색도) | 선택: 네이버 API HUB | `search/mcp/naver-blog/` |
 | kakao-map | MCP | 국내 장소·주소·좌표 | 카카오 REST | `mcp-server-kakao-map@0.3.2` |
 | serpapi | MCP (원격) | 구글 웹·쇼핑·호텔·항공·지도 | SerpAPI (무료 월 250회) | 호스티드 `mcp.serpapi.com` |
 | google-maps | MCP (원격, 공식) | 해외 장소·경로·날씨 | Google Cloud (결제 계정 필요) | Maps Grounding Lite |

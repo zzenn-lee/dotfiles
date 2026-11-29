@@ -57,8 +57,11 @@ reg() {
 }
 skip() { claude mcp remove -s user "$1" >/dev/null 2>&1 || true; echo "  ⏭  $1 — 키 없음: $2"; }
 
+( cd "$DIR/mcp/naver-blog" && npm ci --silent --no-audit --no-fund )   # 직접 만든 네이버 블로그 MCP
+
 echo "MCP 등록:"
 reg airbnb
+reg naver-blog
 # fli: 2026-11 현재 구글 쪽 변경으로 모든 검색이 0건 (github.com/punitarani/fli/issues/270).
 # 고쳐지면 FLI_ENABLE=1 bash install-mac.sh 로 등록하세요. 그전엔 serpapi 의 google_flights 를 쓰세요.
 if [[ "${FLI_ENABLE:-0}" == 1 ]]; then reg fli; else skip fli "구글 항공권 쪽 장애(#270) — FLI_ENABLE=1 로 켜기"; fi

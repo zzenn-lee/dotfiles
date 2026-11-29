@@ -15,5 +15,6 @@ case "${1:-}" in
   google-maps)  exec npx -y mcp-remote@0.16.7 https://mapstools.googleapis.com/mcp \
                   --header "X-Goog-Api-Key: ${GOOGLE_MAPS_API_KEY}" ;;
   fli)          exec "$HOME/.local/bin/fli-mcp" ;;
-  *) echo "usage: mcp {naver-search|kakao-map|airbnb|reddit|serpapi|google-maps|fli}" >&2; exit 2 ;;
+  naver-blog)   exec node "$(cd "$(dirname "$0")/.." && pwd)/mcp/naver-blog/index.js" ;;
+  *) echo "usage: mcp {naver-search|naver-blog|kakao-map|airbnb|reddit|serpapi|google-maps|fli}" >&2; exit 2 ;;
 esac
