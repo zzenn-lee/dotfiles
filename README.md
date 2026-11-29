@@ -7,6 +7,7 @@ Claude Code 같은 AI 에이전트 설정(규칙, 스킬, hook)을 Mac·Windows�
 ```
 claude/
 ├─ CLAUDE.md             전역 규칙: 한국어를 사람 말투로 (~/.claude/CLAUDE.md 로 연결)
+├─ permissions.json      자주 쓰는 읽기 명령 허용 (install_settings.py 가 ~/.claude/settings.json 에 합침)
 ├─ skills/
 │  └─ explain/SKILL.md   /explain — 코드나 변경을 위에서 아래로(목적 → 아키텍처 → 파일 트리 → 세부) 한 번에 설명
 └─ vendor/im-not-ai/     /humanize-korean — 한국어 AI 말투 다듬기 (epoko77-ai/im-not-ai, MIT, submodule 고정 커밋)

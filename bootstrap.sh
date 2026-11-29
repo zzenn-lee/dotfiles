@@ -33,6 +33,9 @@ for s in humanize-korean humanize humanize-scan humanize-redo; do link "$IM/skil
 for a in humanize-monolith humanize-diagnostician humanize-finalizer; do link "$IM/agents/$a.md" "$HOME/.claude/agents/$a.md"; done
 link "$DIR/claude/CLAUDE.md" "$HOME/.claude/CLAUDE.md"
 
+step "자주 쓰는 읽기 명령 허용 (~/.claude/settings.json 에 합침)"
+python3 "$DIR/claude/install_settings.py"
+
 step "검색 도구 (search/)"
 bash "$DIR/search/install-mac.sh"
 

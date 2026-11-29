@@ -52,6 +52,9 @@ foreach ($s in "humanize-korean", "humanize", "humanize-scan", "humanize-redo") 
 foreach ($a in "humanize-monolith", "humanize-diagnostician", "humanize-finalizer") { Link (Join-Path $im "agents\$a.md") (Join-Path $agentsDir "$a.md") }
 Link (Join-Path $Dir "claude\CLAUDE.md") (Join-Path $HOME ".claude\CLAUDE.md")
 
+Step "자주 쓰는 읽기 명령 허용 ($HOME\.claude\settings.json 에 합침)"
+py -3 (Join-Path $Dir "claude\install_settings.py")
+
 Step "끝"
 Write-Host "- 프로젝트에 하네스 깔기: cd 내프로젝트; py -3 $Dir\harness\init.py  → 새 세션에서 /harness-init"
 Write-Host "- k-skill 조회 스킬의 셸 예시(curl, set -a)는 Git Bash 기준이에요. Claude Code 는 Windows 에서 Git Bash 로 명령을 실행해요."

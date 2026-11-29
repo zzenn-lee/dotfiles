@@ -1,0 +1,50 @@
+{
+  "_comment": "allow: 읽기만 하는 명령 · deny: 키 파일 읽기 금지. bootstrap 이 ~/.claude/settings.json 에 합쳐요 (지우지 않음).",
+  "allow": [
+    "Bash(git status:*)",
+    "Bash(git diff:*)",
+    "Bash(git log:*)",
+    "Bash(git show:*)",
+    "Bash(git branch:*)",
+    "Bash(git rev-parse:*)",
+    "Bash(git ls-files:*)",
+    "Bash(git remote -v)",
+    "Bash(git blame:*)",
+    "Bash(git worktree list:*)",
+    "Bash(ls:*)",
+    "Bash(pwd)",
+    "Bash(wc:*)",
+    "Bash(rg:*)",
+    "Bash(grep:*)",
+    "Bash(which:*)",
+    "Bash(file:*)",
+    "Bash(stat:*)",
+    "Bash(du:*)",
+    "Bash(tree:*)",
+    "Bash(jq:*)",
+    "Bash(date:*)",
+    "Bash(uname:*)",
+    "Bash(gh pr view:*)",
+    "Bash(gh pr list:*)",
+    "Bash(gh pr diff:*)",
+    "Bash(gh issue view:*)",
+    "Bash(gh issue list:*)",
+    "Bash(gh repo view:*)",
+    "Bash(gh run list:*)",
+    "Bash(gh run view:*)",
+    "Bash(claude mcp list)",
+    "Bash(claude plugin list:*)"
+  ],
+  "deny": [
+    "Read(~/.config/search/keys.env)",
+    "Read(~/.config/last30days/.env)",
+    "Read(~/.ssh/**)",
+    "Bash(cat ~/.config/search/keys.env)",
+    "Bash(cat ~/.config/last30days/.env)"
+  ],
+  "_removed": [
+    "Bash(cat:*)",
+    "Bash(head:*)",
+    "Bash(tail:*)"
+  ]
+}
