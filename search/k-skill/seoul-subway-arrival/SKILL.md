@@ -1,6 +1,6 @@
 ---
 name: seoul-subway-arrival
-description: Look up Seoul real-time subway arrival information with the official Seoul Open Data API. Use when the user asks when a train arrives, which trains are approaching a station, or how crowded Seoul subway timing looks right now.
+description: Look up Seoul real-time subway arrival information with the official Seoul Open Data API. Use when the user asks when a train arrives, which trains are approaching a station, or how crowded Seoul subway timing looks right now. (조회 전용)
 license: MIT
 metadata:
   category: transit

@@ -1,6 +1,6 @@
 ---
 name: bunjang-search
-description: 번개장터 검색, 상세조회, 찜, 채팅, 대량 수집, AI TOON export를 bunjang-cli로 안내한다. 돌쇠에서는 공식 표면을 통한 후속 액션까지 진행한다.
+description: 번개장터 검색, 상세조회를 bunjang-cli로 안내한다. (조회 전용)
 license: MIT
 metadata:
   category: marketplace

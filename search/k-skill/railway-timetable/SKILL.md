@@ -1,6 +1,6 @@
 ---
 name: railway-timetable
-description: Read-only Korail integrated railway timetable lookup covering KTX-family trains. No reservation, payment, cancellation, or seat holding.
+description: Read-only Korail integrated railway timetable lookup covering KTX-family trains. No reservation, payment, cancellation, or seat holding. (조회 전용)
 license: MIT
 metadata:
   category: travel

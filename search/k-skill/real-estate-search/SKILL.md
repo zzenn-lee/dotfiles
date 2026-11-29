@@ -1,6 +1,6 @@
 ---
 name: real-estate-search
-description: Korean apartment/officetel/villa/single-house real transaction price and rent lookups via k-skill-proxy. Based on tae0y's real-estate-mcp and MOLIT public data APIs.
+description: Korean apartment/officetel/villa/single-house real transaction price and rent lookups via k-skill-proxy. Based on tae0y's real-estate-mcp and MOLIT public data APIs. (조회 전용)
 license: MIT
 metadata:
   category: real-estate

@@ -1,6 +1,6 @@
 ---
 name: daangn-used-goods-search
-description: 당근 중고거래 공개 웹 데이터로 매물을 검색하고, 돌쇠에서는 공식 계정 표면에서 찜·채팅·거래 준비까지 진행한다.
+description: 당근 중고거래 공개 웹 데이터로 매물을 검색한다. (조회 전용)
 license: MIT
 metadata:
   category: marketplace

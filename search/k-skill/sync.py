@@ -86,8 +86,20 @@ def rewrite(text: str, name: str, skill_dir: Path) -> str:
 
 
 def frontmatter(stub: str) -> str:
+    """Upstream frontmatter, with the description cut down to lookups (it decides when the skill
+    is picked): drops "돌쇠에서는 … 진행한다/준비한다" and action words like 찜·채팅·대량 수집."""
     m = re.match(r"^---\n(.*?)\n---\n", stub, re.S)
-    return m.group(0) if m else ""
+    if not m:
+        return ""
+    fm = m.group(0)
+
+    def clean(d: re.Match) -> str:
+        text = re.sub(r"\s*돌쇠에서는[^.]*\.", "", d.group(2))
+        text = re.sub(r"(,\s*)?(찜|채팅|대량 수집|AI TOON export)(?=[,\s를])", "", text)
+        text = re.sub(r"\s{2,}", " ", text).replace(" ,", ",").strip()
+        text = re.sub(r"하고,$", "한다.", text)
+        return f"{d.group(1)}{text}" + ("" if "조회 전용" in text else " (조회 전용)")
+    return re.sub(r"^(description:\s*)(.+)$", clean, fm, count=1, flags=re.M)
 
 
 def vendor(src: Path, commit: str) -> list[str]:
