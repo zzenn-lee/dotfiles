@@ -48,7 +48,17 @@ $sources += Get-ChildItem -Directory (Join-Path $Dir "search\skills")
 $sources += Get-ChildItem -Directory (Join-Path $Dir "search\k-skill")
 foreach ($src in $sources) { Link $src.FullName (Join-Path $skillsDir $src.Name) }
 $im = Join-Path $Dir "claude\vendor\im-not-ai"
-foreach ($s in "humanize-korean", "humanize", "humanize-scan", "humanize-redo") { Link (Join-Path $im "skills\$s") (Join-Path $skillsDir $s) }
+# humanize-korean 은 스크립트를 스킬 폴더 안에서 찾아야 해요 → 진짜 폴더 + 항목별 링크
+$hk = Join-Path $skillsDir "humanize-korean"
+if ((Test-Path $hk) -and ((Get-Item $hk -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) { Remove-Item $hk -Force -Recurse }
+if ((Test-Path $hk) -and -not (Test-Path (Join-Path $hk ".from-dotfiles"))) { Write-Host "  ! $hk 가 이미 있어서 건너뜀" }
+else {
+  New-Item -ItemType Directory -Force -Path $hk | Out-Null
+  New-Item -ItemType File -Force -Path (Join-Path $hk ".from-dotfiles") | Out-Null
+  foreach ($f in Get-ChildItem (Join-Path $im "skills\humanize-korean")) { Link $f.FullName (Join-Path $hk $f.Name) }
+  Link (Join-Path $im "scripts") (Join-Path $hk "scripts")
+}
+foreach ($s in "humanize", "humanize-scan", "humanize-redo") { Link (Join-Path $im "skills\$s") (Join-Path $skillsDir $s) }
 foreach ($a in "humanize-monolith", "humanize-diagnostician", "humanize-finalizer") { Link (Join-Path $im "agents\$a.md") (Join-Path $agentsDir "$a.md") }
 Link (Join-Path $Dir "claude\CLAUDE.md") (Join-Path $HOME ".claude\CLAUDE.md")
 

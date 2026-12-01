@@ -29,7 +29,16 @@ mkdir -p "$HOME/.claude/skills" "$HOME/.claude/agents"
 for d in "$DIR"/claude/skills/*/; do link "${d%/}" "$HOME/.claude/skills/$(basename "$d")"; done
 # im-not-ai (한국어 AI 말투 다듬기): 스킬 4개 + 실제로 쓰는 서브에이전트 3개
 IM="$DIR/claude/vendor/im-not-ai"
-for s in humanize-korean humanize humanize-scan humanize-redo; do link "$IM/skills/$s" "$HOME/.claude/skills/$s"; done
+# humanize-korean 은 스크립트(저장소 맨 위 scripts/)를 스킬 폴더 안에서 찾을 수 있어야 해요 → 진짜 폴더 + 항목별 링크
+hk="$HOME/.claude/skills/humanize-korean"
+[[ -L "$hk" ]] && rm "$hk"
+if [[ -e "$hk" && ! -e "$hk/.from-dotfiles" ]]; then echo "  ⚠ $hk 가 이미 있어서 건너뜀"
+else
+  mkdir -p "$hk" && touch "$hk/.from-dotfiles"
+  for f in "$IM"/skills/humanize-korean/*; do ln -sfn "$f" "$hk/$(basename "$f")"; done
+  ln -sfn "$IM/scripts" "$hk/scripts" && echo "  ✓ ~/.claude/skills/humanize-korean (+ scripts)"
+fi
+for s in humanize humanize-scan humanize-redo; do link "$IM/skills/$s" "$HOME/.claude/skills/$s"; done
 for a in humanize-monolith humanize-diagnostician humanize-finalizer; do link "$IM/agents/$a.md" "$HOME/.claude/agents/$a.md"; done
 link "$DIR/claude/CLAUDE.md" "$HOME/.claude/CLAUDE.md"
 
