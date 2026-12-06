@@ -35,9 +35,6 @@ function Link($src, $dst) {
   }
 }
 
-Step "외부 스킬 (claude\vendor, 고정 커밋)"
-git -C $Dir submodule update --init --recursive
-
 Step "스킬·에이전트·전역 규칙 연결 ($HOME\.claude)"
 $skillsDir = Join-Path $HOME ".claude\skills"
 $agentsDir = Join-Path $HOME ".claude\agents"

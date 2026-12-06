@@ -21,9 +21,6 @@ link() {  # link <src> <dst>: 이미 있는 실제 파일/폴더는 건드리지
   ln -sfn "$1" "$2" && echo "  ✓ ${2/#$HOME/~}"
 }
 
-step "외부 스킬 (claude/vendor, 고정 커밋)"
-git -C "$DIR" submodule update --init --recursive
-
 step "스킬·에이전트·전역 규칙 연결 (~/.claude)"
 mkdir -p "$HOME/.claude/skills" "$HOME/.claude/agents"
 for d in "$DIR"/claude/skills/*/; do link "${d%/}" "$HOME/.claude/skills/$(basename "$d")"; done
