@@ -170,7 +170,8 @@ Phase 2.5(공통)와 동일 — `verify_gates.py --genre {genre}`. Bash 1회 —
 - 원문↔윤문본 **직접 대조**로 의미 보존 15항(각주·제목·없던 주장 주입 포함) + 자연성(잔존 + 과윤문 양방향)을 판정하고 **문제 구간만 국소 보정**(전체 재작성 금지).
 - 출력: 보정된 `final.md`(원본은 `final_pre_finalize.md` 백업) + `09_finalize.json`.
 - 청크 재조립본에는 summary 블록이 없으므로 finalizer가 게이트 수치와 진단으로 `<!-- HUMANIZE-SUMMARY -->` 블록을 정확히 하나 만든다.
-- `verdict=hold_and_report`면 사람 검토 안내. 그 외 finalize 후 `verify_gates.py`를 한 번 더 돌려 최종 변경률 확정.
+- `verdict=hold_and_report`면 사람 검토 안내. 그 외 finalize 후 게이트(`stamp_summary.py`)를 한 번 더 돌려 최종 변경률 확정.
+- **finalize 후 게이트가 다시 exit 1이면** (dotfiles 로컬 변경) 걸린 축이 가리키는 문장만 오케스트레이터가 직접 고친다. golden이 상투구·없던 주장으로 잡은 문장이 의미 부여·결산 문장(D-1·D-2, 예: "결론적으로 … 시사하는 바가 크다")이면 **문장을 지우는 것이 기본**이다. 남겨야 하면 본문에 이미 있는 내용으로만 맺는다. "~라고 할 수 있다"·"중요하다" 같은 완곡·평가어로 바꿔 덮지 않는다 — 문장 통째 삭제는 서법 축 판정 밖이라 게이트에 걸리지 않는다. 고친 뒤 게이트 1회 재실행, 또 1이면 해당 축을 고지하고 전달한다.
 
 **콜 수: 3 (진단 1 + 윤문 1 + finalize 1). 청크 병렬 시 2 + N + 국소 패치.**
 
@@ -244,10 +245,10 @@ python3 ${SKILL_ROOT}/scripts/lexical_layer.py restore \
 
 monolith가 자체 보고한 변경률은 **참고값**이다. 철칙 #4의 게이트 판정은 코드가 한다.
 문자 기반 변경률은 구조 편집에 눈이 없다(실측: change_rate 2.77% 뒤에 문장 터치율 29.7%·대구 -75%가 은닉). `verify_gates.py`는 문자율에 목표 달성·대구 전멸·golden+수치 3축을 더해 이 사각지대를 보완한다.
-윤문본이 나온 직후 Bash로 1회 실행:
+윤문본이 나온 직후 Bash로 1회 실행. 게이트는 늘 `stamp_summary.py`로 돌린다 — `verify_gates.py`를 그대로 돌리고(출력·exit 동일) `final.md` summary 블록의 `char_in`·`char_out`·`change_rate`·`gate` 줄을 그 결과로 덮어써, 자가 추정치가 남지 않게 한다 (dotfiles 로컬 변경):
 
 ```
-python3 ${SKILL_ROOT}/scripts/verify_gates.py \
+python3 ${SKILL_ROOT}/scripts/stamp_summary.py \
     --before _workspace/{run_id}/01_input.txt \
     --after  _workspace/{run_id}/final.md \
     --genre {genre}
